@@ -15,7 +15,13 @@ from homeassistant.components.water_heater import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import (
+    ExtraStoredData,
+    RestoredExtraData,
+    RestoreEntity,
+)
 
 from .api import SmartVVBApi, SmartVVBApiError
 from .const import DOMAIN, MODE_API_VALUES, MODE_HA_VALUES
@@ -26,7 +32,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Away is exposed through away mode, not as an operation mode.
 OPERATION_MODES = [mode for mode in MODE_API_VALUES if mode != "away"]
-DEFAULT_RETURN_MODE = "auto"
+
+# Key of the last real operation mode in the entity's restore-state data.
+RETURN_MODE_KEY = "return_mode"
 
 
 async def async_setup_entry(
@@ -40,7 +48,7 @@ async def async_setup_entry(
     )
 
 
-class SmartVVBWaterHeater(SmartVVBEntity, WaterHeaterEntity):
+class SmartVVBWaterHeater(SmartVVBEntity, WaterHeaterEntity, RestoreEntity):
     _attr_name = None
     _attr_translation_key = "water_heater"
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
@@ -55,12 +63,31 @@ class SmartVVBWaterHeater(SmartVVBEntity, WaterHeaterEntity):
         super().__init__(coordinator, serial, device_name)
         self._api = api
         self._attr_unique_id = f"{serial}_water_heater"
-        # Mode to go back to when away mode is switched off.
-        self._return_mode = DEFAULT_RETURN_MODE
+        # Last operation mode actually read from the heater, persisted across
+        # restarts. Switching away mode off writes exactly this mode back;
+        # None means no real mode has been seen, and then nothing is written.
+        self._return_mode: str | None = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (extra_data := await self.async_get_last_extra_data()) is not None:
+            restored = extra_data.as_dict().get(RETURN_MODE_KEY)
+            if restored in OPERATION_MODES:
+                self._return_mode = restored
+        # A mode read now is newer than the restored one.
+        self._remember_mode()
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        return RestoredExtraData({RETURN_MODE_KEY: self._return_mode})
 
     @property
     def _mode(self) -> str | None:
         return MODE_HA_VALUES.get(self.device_data.get("mode"))
+
+    def _remember_mode(self) -> None:
+        if (mode := self._mode) in OPERATION_MODES:
+            self._return_mode = mode
 
     @property
     def current_temperature(self) -> float | None:
@@ -72,6 +99,7 @@ class SmartVVBWaterHeater(SmartVVBEntity, WaterHeaterEntity):
 
     @property
     def current_operation(self) -> str | None:
+        # While away, report the real mode away will return to, or unknown.
         mode = self._mode
         return self._return_mode if mode == "away" else mode
 
@@ -80,9 +108,7 @@ class SmartVVBWaterHeater(SmartVVBEntity, WaterHeaterEntity):
         return self._mode == "away"
 
     def _handle_coordinator_update(self) -> None:
-        mode = self._mode
-        if mode in OPERATION_MODES and mode != "off":
-            self._return_mode = mode
+        self._remember_mode()
         super()._handle_coordinator_update()
 
     async def _set_mode(self, mode: str) -> None:
@@ -100,4 +126,9 @@ class SmartVVBWaterHeater(SmartVVBEntity, WaterHeaterEntity):
         await self._set_mode("away")
 
     async def async_turn_away_mode_off(self) -> None:
+        if self._return_mode is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_return_mode",
+            )
         await self._set_mode(self._return_mode)

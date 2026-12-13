@@ -112,5 +112,10 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "unknown_return_mode": {
+      "message": "The previous operation mode of this water heater is not known, so away mode cannot be switched off automatically. Choose an operation mode instead."
+    }
   }
 }

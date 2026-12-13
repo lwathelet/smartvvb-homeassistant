@@ -112,5 +112,10 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "unknown_return_mode": {
+      "message": "Le mode de fonctionnement précédent de ce chauffe-eau est inconnu, le mode absence ne peut donc pas être désactivé automatiquement. Choisissez plutôt un mode de fonctionnement."
+    }
   }
 }

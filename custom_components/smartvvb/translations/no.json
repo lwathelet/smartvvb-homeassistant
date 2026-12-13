@@ -112,5 +112,10 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "unknown_return_mode": {
+      "message": "Den forrige driftsmodusen til denne varmtvannsberederen er ukjent, så bortemodus kan ikke slås av automatisk. Velg en driftsmodus i stedet."
+    }
   }
 }

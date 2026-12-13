@@ -112,5 +112,10 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "unknown_return_mode": {
+      "message": "De vorige bedrijfsmodus van deze boiler is niet bekend, dus de afwezigheidsmodus kan niet automatisch worden uitgeschakeld. Kies in plaats daarvan een bedrijfsmodus."
+    }
   }
 }

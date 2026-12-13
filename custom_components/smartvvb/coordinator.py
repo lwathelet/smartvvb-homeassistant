@@ -5,10 +5,12 @@ from datetime import timedelta
 import logging
 import time
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import SmartVVBApi, SmartVVBApiError
+from .api import SmartVVBApi, SmartVVBApiError, SmartVVBAuthError
 from .const import DEVICE_LIST_REFRESH_SECONDS, DOMAIN, POLL_INTERVAL_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,10 +23,17 @@ class SmartVVBCoordinator(DataUpdateCoordinator[dict[int, dict]]):
     what the REST endpoint returns — every field, always).
     """
 
-    def __init__(self, hass: HomeAssistant, api: SmartVVBApi, devices: list[dict]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        api: SmartVVBApi,
+        devices: list[dict],
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=POLL_INTERVAL_SECONDS),
         )
@@ -49,6 +58,10 @@ class SmartVVBCoordinator(DataUpdateCoordinator[dict[int, dict]]):
                     if device.get(key) is not None:
                         data[serial][key] = device[key]
                 _LOGGER.debug("SmartVVB poll %s: %s", serial, data[serial])
+        except SmartVVBAuthError as err:
+            # Must come before SmartVVBApiError, its base class: a revoked
+            # token (e.g. after a password change) starts the reauth flow.
+            raise ConfigEntryAuthFailed(f"SmartVVB authentication failed: {err}") from err
         except SmartVVBApiError as err:
             raise UpdateFailed(f"Error fetching SmartVVB data: {err}") from err
         return data
